@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Smithy\Core\Serde;
 
+use Smithy\Core\Model\MemberOrder;
 use Smithy\Core\Model\SmithyModel;
 use Smithy\Core\Shape\ShapeType;
 
@@ -25,6 +26,9 @@ final class SchemaConverter
      *     shape IDs.
      */
     private ?array $serviceIdsByOperation = null;
+
+    /** @var array<string, true>|null Operation input shape IDs. */
+    private ?array $inputShapeIds = null;
 
     /**
      * @param SmithyModel $model Runtime Smithy model.
@@ -115,7 +119,10 @@ final class SchemaConverter
             || $shapeType === ShapeType::Union
         ) {
             $index = 0;
-            foreach ($this->model->getMembers($shapeId) as $name => $member) {
+            $modelMembers = $shapeType === ShapeType::Structure
+                ? $this->getOrderedMembers($shapeId)
+                : $this->model->getMembers($shapeId);
+            foreach ($modelMembers as $name => $member) {
                 $members[] = $this->convertMember(
                     $schemaId,
                     $name,
@@ -282,6 +289,34 @@ final class SchemaConverter
             directTraitsById: $directById,
             target: $target,
             enumValues: $enumValues
+        );
+    }
+
+    /**
+     * Return structure members in the order generated schemas use.
+     *
+     * @return array<string, array<string, mixed>> Member name to definition.
+     */
+    private function getOrderedMembers(string $shapeId): array
+    {
+        if ($this->inputShapeIds === null) {
+            $this->inputShapeIds = [];
+            foreach ($this->model->getShapes() as $id => $shape) {
+                $input = ($shape['type'] ?? null) === 'operation'
+                    ? $shape['input']['target'] ?? null
+                    : null;
+                if (\is_string($input)) {
+                    $this->inputShapeIds[$input] = true;
+                }
+            }
+        }
+
+        $localTraits = $this->model->getShape($shapeId)['traits'] ?? [];
+
+        return MemberOrder::sort(
+            $this->model->getMembers($shapeId),
+            isset($this->inputShapeIds[$shapeId])
+                || isset($localTraits['smithy.api#input'])
         );
     }
 
@@ -579,7 +614,7 @@ final class SchemaConverter
             $memberIndexes = [];
             $inputId = $this->model->getOperationInputId($operationId);
             $index = 0;
-            foreach ($this->model->getMembers($inputId) as $name => $_) {
+            foreach ($this->getOrderedMembers($inputId) as $name => $_) {
                 $memberIndexes[$name] = $index++;
             }
 
