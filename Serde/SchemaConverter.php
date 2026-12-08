@@ -81,12 +81,23 @@ final class SchemaConverter
         $shapeType = $this->toShapeType($shape['type'] ?? null);
         $building[$shapeId] = true;
 
-        $traitViews = $this->traitRegistry->materialize(
+        $traitViews = $this->materializeRootTraits(
+            $shapeType,
             $this->model->getTraits($shapeId)
         );
+        $directTraitsById = [];
         if ($shapeType === ShapeType::Operation) {
+            $this->preparePaginatedTrait($shapeId, $traitViews);
             $this->prepareHttpTrait($shapeId, $traitViews);
             $this->prepareRequestCompressionTrait($traitViews);
+            $directTraitsById = \array_intersect_key(
+                $traitViews['byId'],
+                SchemaTraits::DIRECT_OPERATION_BY_ID
+            );
+            $traitViews['byId'] = \array_diff_key(
+                $traitViews['byId'],
+                SchemaTraits::DIRECT_OPERATION_BY_ID
+            );
             $errors = $this->createErrorMap($shapeId, $shape);
             if ($errors !== []) {
                 $traitViews['dense'][Schema::T_ERRORS] = $errors;
@@ -151,6 +162,7 @@ final class SchemaConverter
             mapValue: $mapValue,
             traits: $traitViews['dense'],
             traitsById: $traitViews['byId'],
+            directTraitsById: $directTraitsById,
             enumValues: $enumValues
         );
 
@@ -192,9 +204,21 @@ final class SchemaConverter
             );
         }
 
-        $inherited = $this->traitRegistry->materialize($targetTraits);
-        unset($inherited['dense'][Schema::T_XML_NAME]);
-        $direct = $this->traitRegistry->materialize($memberTraits);
+        $inherited = $this->traitRegistry->materialize(
+            $this->retain(
+                $targetTraits,
+                \array_fill_keys(SchemaTraits::PROPAGATE_BY_ID, true)
+                    + SchemaTraits::DYNAMIC_ONLY_BY_ID
+            )
+        );
+        $direct = $this->traitRegistry->materialize(
+            $this->retain(
+                $memberTraits,
+                SchemaTraits::INDEX_BY_ID
+                    + SchemaTraits::DYNAMIC_ONLY_BY_ID
+                    + SchemaTraits::DIRECT_MEMBER_BY_ID
+            )
+        );
         $effective = [
             'dense' => \array_replace(
                 $inherited['dense'],
@@ -202,9 +226,16 @@ final class SchemaConverter
             ),
             'byId' => \array_replace(
                 $inherited['byId'],
-                $direct['byId']
+                \array_diff_key(
+                    $direct['byId'],
+                    SchemaTraits::DIRECT_MEMBER_BY_ID
+                )
             )
         ];
+        $directById = $this->retain(
+            $direct['byId'],
+            SchemaTraits::DIRECT_MEMBER_BY_ID
+        );
 
         $target = isset($building[$targetId])
             ? new SchemaReference(
@@ -248,10 +279,86 @@ final class SchemaConverter
             traits: $effective['dense'],
             directTraits: $direct['dense'],
             traitsById: $effective['byId'],
-            directTraitsById: $direct['byId'],
+            directTraitsById: $directById,
             target: $target,
             enumValues: $enumValues
         );
+    }
+
+    /**
+     * Materialize the traits a shape of this type retains.
+     *
+     * Services keep every trait by shape ID and only registered traits by
+     * dense key. Operations keep their runtime traits and the endpoint
+     * traits read by shape ID. Other shapes keep the traits generated
+     * schemas keep.
+     *
+     * @param array<string, mixed> $traits Trait shape ID to raw value.
+     *
+     * @return array{
+     *     dense: array<int, mixed>,
+     *     byId: array<string, mixed>
+     * }
+     */
+    private function materializeRootTraits(
+        ShapeType $shapeType,
+        array $traits
+    ): array
+    {
+        if ($shapeType === ShapeType::Service) {
+            return [
+                'dense' => $this->traitRegistry->materialize(
+                    $this->retain($traits, [])
+                )['dense'],
+                'byId' => $this->traitRegistry->materialize($traits)['byId']
+            ];
+        }
+
+        return $this->traitRegistry->materialize(
+            $this->retain(
+                $traits,
+                SchemaTraits::DYNAMIC_ONLY_BY_ID + match ($shapeType) {
+                    ShapeType::Operation => SchemaTraits::KEY_BY_ID
+                        + SchemaTraits::DIRECT_OPERATION_BY_ID,
+                    ShapeType::Structure => \array_fill_keys(
+                        SchemaTraits::STRUCTURE_ROOT_BY_ID,
+                        true
+                    ),
+                    ShapeType::Union => \array_fill_keys(
+                        SchemaTraits::UNION_ROOT_BY_ID,
+                        true
+                    ),
+                    ShapeType::Enum, ShapeType::IntEnum => \array_fill_keys(
+                        SchemaTraits::ENUM_ROOT_BY_ID,
+                        true
+                    ),
+                    default => SchemaTraits::INDEX_BY_ID
+                }
+            )
+        );
+    }
+
+    /**
+     * Keep the listed traits and the traits registered with the registry.
+     *
+     * @param array<string, mixed> $traits Trait shape ID to raw value.
+     * @param array<string, mixed> $retained Retained shape IDs as keys.
+     *
+     * @return array<string, mixed>
+     */
+    private function retain(array $traits, array $retained): array
+    {
+        $kept = [];
+        foreach ($traits as $traitId => $value) {
+            if (isset($retained[$traitId])
+                || (!isset(SchemaTraits::KEY_BY_ID[$traitId])
+                    && $this->traitRegistry->isRegistered($traitId))
+            ) {
+                $kept[$traitId] = $value;
+            }
+        }
+
+        return $kept;
     }
 
     /**
@@ -395,6 +502,49 @@ final class SchemaConverter
         }
 
         return $this->serviceIdsByOperation[$operationId] ?? [];
+    }
+
+    /**
+     * Merge the containing service's `@paginated` defaults into an
+     * operation's `@paginated` trait. Operation values take precedence.
+     *
+     * @param array{
+     *     dense: array<int, mixed>,
+     *     byId: array<string, mixed>
+     * } $traitViews Materialized trait views.
+     *
+     * @return void
+     */
+    private function preparePaginatedTrait(
+        string $operationId,
+        array &$traitViews
+    ): void
+    {
+        $paginated = $traitViews['dense'][Schema::T_PAGINATED] ?? null;
+        if (!\is_array($paginated)) {
+            return;
+        }
+
+        $defaults = [];
+        foreach ($this->resolveServiceIdsForOperation($operationId)
+            as $serviceId
+        ) {
+            $servicePaginated = $this->model->getTraits($serviceId)[
+                'smithy.api#paginated'
+            ] ?? null;
+            if (\is_array($servicePaginated)) {
+                $defaults = $servicePaginated;
+            }
+            // Codegen reads the first containing service only.
+            break;
+        }
+        if ($defaults === []) {
+            return;
+        }
+
+        $paginated = \array_merge($defaults, $paginated);
+        $traitViews['dense'][Schema::T_PAGINATED] = $paginated;
+        $traitViews['byId']['smithy.api#paginated'] = $paginated;
     }
 
     /**

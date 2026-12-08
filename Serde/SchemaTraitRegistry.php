@@ -14,38 +14,7 @@ namespace Smithy\Core\Serde;
  */
 final class SchemaTraitRegistry
 {
-    private const DEFAULT_KEYS = [
-        'smithy.api#xmlName' => Schema::T_XML_NAME,
-        'smithy.api#xmlNamespace' => Schema::T_XML_NAMESPACE,
-        'smithy.api#xmlAttribute' => Schema::T_XML_ATTRIBUTE,
-        'smithy.api#xmlFlattened' => Schema::T_XML_FLATTENED,
-        'smithy.api#timestampFormat' => Schema::T_TIMESTAMP_FORMAT,
-        'smithy.api#httpHeader' => Schema::T_HTTP_HEADER,
-        'smithy.api#httpLabel' => Schema::T_HTTP_LABEL,
-        'smithy.api#httpPayload' => Schema::T_HTTP_PAYLOAD,
-        'smithy.api#httpPrefixHeaders' => Schema::T_HTTP_PREFIX_HEADERS,
-        'smithy.api#httpQuery' => Schema::T_HTTP_QUERY,
-        'smithy.api#httpQueryParams' => Schema::T_HTTP_QUERY_PARAMS,
-        'smithy.api#httpResponseCode' => Schema::T_HTTP_RESPONSE_CODE,
-        'smithy.api#jsonName' => Schema::T_JSON_NAME,
-        'smithy.api#mediaType' => Schema::T_MEDIA_TYPE,
-        'smithy.api#required' => Schema::T_REQUIRED,
-        'smithy.api#sparse' => Schema::T_SPARSE,
-        'smithy.api#streaming' => Schema::T_STREAMING,
-        'smithy.api#http' => Schema::T_HTTP,
-        'smithy.api#errors' => Schema::T_ERRORS,
-        'smithy.api#idempotencyToken' => Schema::T_IDEMPOTENCY_TOKEN,
-        'smithy.api#sensitive' => Schema::T_SENSITIVE,
-        'smithy.api#httpChecksumRequired' =>
-            Schema::T_HTTP_CHECKSUM_REQUIRED,
-        'smithy.api#requestCompression' => Schema::T_REQUEST_COMPRESSION,
-        'smithy.api#error' => Schema::T_ERROR,
-        'smithy.api#readonly' => Schema::T_READ_ONLY,
-        'smithy.api#idempotent' => Schema::T_IDEMPOTENT,
-        'smithy.api#retryable' => Schema::T_RETRYABLE,
-        'smithy.api#paginated' => Schema::T_PAGINATED,
-        'smithy.waiters#waitable' => Schema::T_WAITABLE
-    ];
+    private const DEFAULT_KEYS = SchemaTraits::KEY_BY_ID;
 
     /**
      * @var array<string, array{
@@ -67,6 +36,16 @@ final class SchemaTraitRegistry
                 self::materializeKnownTrait(...)
             );
         }
+    }
+
+    /**
+     * Return true when a materializer is registered for a trait shape ID.
+     *
+     * @internal
+     */
+    public function isRegistered(string $traitId): bool
+    {
+        return isset($this->definitions[$traitId]);
     }
 
     /**

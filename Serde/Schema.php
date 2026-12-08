@@ -64,39 +64,7 @@ final class Schema
     public const T_WAITABLE = 30;
     public const T_UNSIGNED_PAYLOAD = 31;
 
-    /** @var array<string, int> */
-    private const TRAIT_KEYS_BY_ID = [
-        'smithy.api#xmlName' => self::T_XML_NAME,
-        'smithy.api#xmlNamespace' => self::T_XML_NAMESPACE,
-        'smithy.api#xmlAttribute' => self::T_XML_ATTRIBUTE,
-        'smithy.api#xmlFlattened' => self::T_XML_FLATTENED,
-        'smithy.api#timestampFormat' => self::T_TIMESTAMP_FORMAT,
-        'smithy.api#httpHeader' => self::T_HTTP_HEADER,
-        'smithy.api#httpLabel' => self::T_HTTP_LABEL,
-        'smithy.api#httpPayload' => self::T_HTTP_PAYLOAD,
-        'smithy.api#httpPrefixHeaders' => self::T_HTTP_PREFIX_HEADERS,
-        'smithy.api#httpQuery' => self::T_HTTP_QUERY,
-        'smithy.api#httpQueryParams' => self::T_HTTP_QUERY_PARAMS,
-        'smithy.api#httpResponseCode' => self::T_HTTP_RESPONSE_CODE,
-        'smithy.api#jsonName' => self::T_JSON_NAME,
-        'smithy.api#mediaType' => self::T_MEDIA_TYPE,
-        'smithy.api#required' => self::T_REQUIRED,
-        'smithy.api#sparse' => self::T_SPARSE,
-        'smithy.api#streaming' => self::T_STREAMING,
-        'smithy.api#http' => self::T_HTTP,
-        'smithy.api#errors' => self::T_ERRORS,
-        'smithy.api#idempotencyToken' => self::T_IDEMPOTENCY_TOKEN,
-        'smithy.api#sensitive' => self::T_SENSITIVE,
-        'smithy.api#httpChecksumRequired' =>
-            self::T_HTTP_CHECKSUM_REQUIRED,
-        'smithy.api#requestCompression' => self::T_REQUEST_COMPRESSION,
-        'smithy.api#error' => self::T_ERROR,
-        'smithy.api#readonly' => self::T_READ_ONLY,
-        'smithy.api#idempotent' => self::T_IDEMPOTENT,
-        'smithy.api#retryable' => self::T_RETRYABLE,
-        'smithy.api#paginated' => self::T_PAGINATED,
-        'smithy.waiters#waitable' => self::T_WAITABLE
-    ];
+    private const TRAIT_KEYS_BY_ID = SchemaTraits::KEY_BY_ID;
 
     /** @var array<int, string> */
     private const TRAIT_IDS_BY_KEY = [
